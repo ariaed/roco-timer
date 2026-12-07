@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f172a">
+<title>洛克资源刷新计时器</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  
+  body {
+    margin: 0; padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    color: #e2e8f0; min-height: 100vh;
+    -webkit-text-size-adjust: 100%;
+    
+    /* 设置背景图片 */
+    background-image: url('bg.jpg');
+    background-size: cover;
+    background-position: center;
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    background-color: #0f172a; /* 图加载失败时的备用底色 */
+  }
+
+  /* 给背景加一层暗色遮罩，防止图片太亮导致文字看不清 */
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(15, 23, 42, 0.5); 
+    z-index: -1;
+  }
+
+  h1 { font-size: 1.25rem; margin: 0 0 4px; text-shadow: 1px 1px 3px rgba(0,0,0,0.8); }
+  .sub { font-size: .8rem; color: #cbd5e1; margin-bottom: 18px; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); }
+  
+  /* 毛玻璃效果的卡片 */
+  .card, .account { 
+    background: rgba(30, 41, 59, 0.75); /* 半透明背景 */
+    backdrop-filter: blur(8px); /* 磨砂玻璃模糊效果 */
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 14px; 
+  }
+  
+  .card { padding: 14px; margin-bottom: 14px; }
+  label { font-size: .8rem; color: #cbd5e1; display: block; margin-bottom: 6px; }
+  .row { display: flex; gap: 8px; }
+  input {
+    flex: 1; min-width: 0; padding: 12px; border-radius: 10px;
+    border: 1px solid #475569; background: rgba(15, 23, 42, 0.6); color: #e2e8f0;
+    font-size: 1rem; outline: none;
+  }
+  input:focus { border-color: #3b82f6; }
+  .btn-add {
+    padding: 12px 16px; border-radius: 10px; border: none;
+    background: #3b82f6; color: #fff; font-size: 1rem; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+  }
+  .btn-add:active { background: #2563eb; }
+
+  /* 账号列表样式 */
+  .account {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 10px; padding: 12px; margin-bottom: 10px;
+  }
+  .account .info { flex: 1; min-width: 0; }
+  .account .name { font-weight: 600; margin-bottom: 4px; word-break: break-all; font-size: 1.05rem; }
+  .account .meta { font-size: .75rem; color: #94a3b8; }
+  .account .status { font-size: .85rem; margin-top: 4px; font-weight: 500;}
+  .account .status.ready { color: #4ade80; }
+  .account .status.wait { color: #fbbf24; }
+  
+  /* 右侧按钮组 */
+  .actions { display: flex; flex-direction: column; gap: 6px; }
+  .btn-checkin {
+    background: #10b981; color: #fff; border: none; border-radius: 8px;
+    padding: 8px 14px; font-size: .85rem; font-weight: 600; cursor: pointer;
+    box-shadow: 0 2px 4px rgba(16, 185, 129, 0.2);
+  }
+  .btn-checkin:active { background: #059669; }
+  .btn-del {
+    background: rgba(69, 26, 26, 0.5); color: #f87171; border: 1px solid #7f1d1d;
+    padding: 5px 14px; border-radius: 8px; font-size: .75rem; cursor: pointer;
+  }
+  .btn-del:active { background: #451a1a; }
+
+  .empty { 
+    text-align: center; color: #cbd5e1; padding: 30px 0; font-size: .9rem; line-height: 1.8; 
+    background: rgba(30, 41, 59, 0.75); backdrop-filter: blur(8px);
+    border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  /* 提示框 */
+  .toast {
+    position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
+    background: #10b981; color: #fff; padding: 10px 18px; border-radius: 20px;
+    font-size: .85rem; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 100;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  }
+  .toast.show { opacity: 1; }
+
+  /* 右下角水印 */
+  .watermark {
+    position: fixed;
+    bottom: 15px;
+    right: 20px;
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    pointer-events: none; /* 让鼠标点击可以穿透水印 */
+    z-index: 999;
+    text-shadow: 1px 1px 3px rgba(0,0,0,0.8);
+  }
+</style>
+</head>
+<body>
+
+<h1>洛克资源刷新计时器</h1>
+<div class="sub">采集完点「打卡」，22小时后自动提醒</div>
+
+<div class="card">
+  <label>添加新账号</label>
+  <div class="row">
+    <input id="nameInput" type="text" placeholder="如：大号 / 小号1" maxlength="20" autocomplete="off">
+    <button class="btn-add" id="addBtn">添加</button>
+  </div>
+</div>
+
+<div id="list"></div>
+<div class="toast" id="toast"></div>
+
+<!-- 右下角水印 -->
+<div class="watermark">汐汐汐</div>
+
+<script>
+(function () {
+  const KEY = 'roco_refresh_data_v1';
+  const HOUR_MS = 22 * 60 * 60 * 1000;
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
+    catch (e) { return {}; }
+  }
+  function save(d) {
+    try { localStorage.setItem(KEY, JSON.stringify(d)); }
+    catch (e) { alert('保存失败，浏览器可能禁用了本地存储'); }
+  }
+
+  let data = load();
+  const $list = document.getElementById('list');
+  const $input = document.getElementById('nameInput');
+  const $toast = document.getElementById('toast');
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  function fmt(ts) {
+    const d = new Date(ts);
+    const p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) +
+           ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function fmtRemain(ms) {
+    if (ms <= 0) return { text: '✅ 已刷新，快去采集', ready: true };
+    const s = Math.floor(ms / 1000);
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    let parts = [];
+    if (d > 0) parts.push(d + '天');
+    if (h > 0 || d > 0) parts.push(h + '小时');
+    parts.push(m + '分');
+    parts.push(sec + '秒');
+    return { text: parts.join('') + '后刷新', ready: false };
+  }
+
+  function render() {
+    const names = Object.keys(data);
+    if (names.length === 0) {
+      $list.innerHTML = '<div class="empty">还没有账号<br>在上面输入名称并点「添加」</div>';
+      return;
+    }
+    
+    names.sort(function (a, b) { return data[a].nextRefresh - data[b].nextRefresh; });
+    const now = Date.now();
+    let html = '';
+    
+    for (const name of names) {
+      const info = data[name];
+      const remain = fmtRemain(info.nextRefresh - now);
+      html += '<div class="account">' +
+        '<div class="info">' +
+          '<div class="name">' + escapeHtml(name) + '</div>' +
+          '<div class="meta">上次打卡 ' + fmt(info.lastCollected) + '</div>' +
+          '<div class="status ' + (remain.ready ? 'ready' : 'wait') + '">' + remain.text + '</div>' +
+        '</div>' +
+        '<div class="actions">' +
+          '<button class="btn-checkin" data-name="' + escapeHtml(name) + '">打卡</button>' +
+          '<button class="btn-del" data-name="' + escapeHtml(name) + '">删除</button>' +
+        '</div>' +
+      '</div>';
+    }
+    $list.innerHTML = html;
+  }
+
+  function addAccount() {
+    const name = $input.value.trim();
+    if (!name) { toast('请输入账号名称'); $input.focus(); return; }
+    
+    if (data[name]) {
+      if(!confirm('该账号已存在，是否直接打卡重置计时？')) return;
+    }
+
+    const now = Date.now();
+    data[name] = { lastCollected: now, nextRefresh: now + HOUR_MS };
+    save(data);
+    $input.value = '';
+    $input.blur();
+    toast('已添加并开始计时：' + name);
+    render();
+  }
+
+  let toastTimer;
+  function toast(msg, isError) {
+    $toast.textContent = msg;
+    $toast.style.background = isError ? '#ef4444' : '#10b981';
+    $toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { $toast.classList.remove('show'); }, 2000);
+  }
+
+  document.getElementById('addBtn').addEventListener('click', addAccount);
+  $input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); addAccount(); }
+  });
+
+  $list.addEventListener('click', function (e) {
+    const checkinBtn = e.target.closest('.btn-checkin');
+    if (checkinBtn) {
+      const name = checkinBtn.dataset.name;
+      const now = Date.now();
+      data[name] = { lastCollected: now, nextRefresh: now + HOUR_MS };
+      save(data);
+      toast('「' + name + '」已重置为 22 小时后刷新');
+      render();
+      return;
+    }
+
+    const delBtn = e.target.closest('.btn-del');
+    if (delBtn) {
+      const name = delBtn.dataset.name;
+      if (confirm('确定删除「' + name + '」的记录？')) {
+        delete data[name];
+        save(data);
+        render();
+      }
+    }
+  });
+
+  setInterval(render, 1000);
+  render();
+})();
+</script>
+</body>
+</html>
