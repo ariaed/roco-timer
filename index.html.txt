@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f172a">
+<title>洛克资源刷新计时器</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    background: #0f172a; color: #e2e8f0; min-height: 100vh;
+    -webkit-text-size-adjust: 100%;
+  }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; }
+  .sub { font-size: .8rem; color: #64748b; margin-bottom: 18px; }
+  .card { background: #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  label { font-size: .8rem; color: #94a3b8; display: block; margin-bottom: 6px; }
+  .row { display: flex; gap: 8px; }
+  input {
+    flex: 1; min-width: 0; padding: 12px; border-radius: 10px;
+    border: 1px solid #334155; background: #0f172a; color: #e2e8f0;
+    font-size: 1rem; outline: none;
+  }
+  input:focus { border-color: #3b82f6; }
+  button {
+    padding: 12px 16px; border-radius: 10px; border: none;
+    background: #3b82f6; color: #fff; font-size: 1rem; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+  }
+  button:active { background: #2563eb; }
+  .account {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 10px; padding: 12px; border-radius: 12px;
+    background: #1e293b; margin-bottom: 10px;
+  }
+  .account .info { flex: 1; min-width: 0; }
+  .account .name { font-weight: 600; margin-bottom: 4px; word-break: break-all; }
+  .account .meta { font-size: .75rem; color: #64748b; }
+  .account .status { font-size: .85rem; margin-top: 4px; }
+  .account .status.ready { color: #4ade80; }
+  .account .status.wait { color: #fbbf24; }
+  .del {
+    background: #451a1a; color: #f87171;
+    padding: 8px 10px; border-radius: 8px; font-size: .8rem;
+  }
+  .empty { text-align: center; color: #64748b; padding: 30px 0; font-size: .9rem; line-height: 1.8; }
+  .toast {
+    position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
+    background: #3b82f6; color: #fff; padding: 10px 18px; border-radius: 20px;
+    font-size: .85rem; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 100;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<h1>洛克资源刷新计时器</h1>
+<div class="sub">采集后点一下「记录」，22 小时后自动提醒</div>
+
+<div class="card">
+  <label>账号名称</label>
+  <div class="row">
+    <input id="nameInput" type="text" placeholder="如：大号 / 小号1" maxlength="20" autocomplete="off">
+    <button id="recordBtn">记录</button>
+  </div>
+</div>
+
+<div id="list"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const KEY = 'roco_refresh_data_v1';
+  const HOUR_MS = 22 * 60 * 60 * 1000;
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
+    catch (e) { return {}; }
+  }
+  function save(d) {
+    try { localStorage.setItem(KEY, JSON.stringify(d)); }
+    catch (e) { alert('保存失败，浏览器可能禁用了本地存储'); }
+  }
+
+  let data = load();
+  const $list = document.getElementById('list');
+  const $input = document.getElementById('nameInput');
+  const $toast = document.getElementById('toast');
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  function fmt(ts) {
+    const d = new Date(ts);
+    const p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) +
+           ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function fmtRemain(ms) {
+    if (ms <= 0) return { text: '✅ 已刷新，可以采集', ready: true };
+    const s = Math.floor(ms / 1000);
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    let parts = [];
+    if (d > 0) parts.push(d + '天');
+    if (h > 0 || d > 0) parts.push(h + '小时');
+    parts.push(m + '分');
+    parts.push(sec + '秒');
+    return { text: parts.join('') + '后刷新', ready: false };
+  }
+
+  function render() {
+    const names = Object.keys(data);
+    if (names.length === 0) {
+      $list.innerHTML = '<div class="empty">还没有账号<br>在上面输入名称并点「记录」</div>';
+      return;
+    }
+    names.sort(function (a, b) { return data[a].nextRefresh - data[b].nextRefresh; });
+    const now = Date.now();
+    let html = '';
+    for (const name of names) {
+      const info = data[name];
+      const remain = fmtRemain(info.nextRefresh - now);
+      html += '<div class="account">' +
+        '<div class="info">' +
+          '<div class="name">' + escapeHtml(name) + '</div>' +
+          '<div class="meta">上次采集 ' + fmt(info.lastCollected) + '</div>' +
+          '<div class="status ' + (remain.ready ? 'ready' : 'wait') + '">' + remain.text + '</div>' +
+        '</div>' +
+        '<button class="del" data-name="' + escapeHtml(name) + '">删除</button>' +
+      '</div>';
+    }
+    $list.innerHTML = html;
+  }
+
+  function record() {
+    const name = $input.value.trim();
+    if (!name) { toast('请输入账号名称'); $input.focus(); return; }
+    const now = Date.now();
+    data[name] = { lastCollected: now, nextRefresh: now + HOUR_MS };
+    save(data);
+    $input.value = '';
+    $input.blur();
+    toast('已记录：' + name);
+    render();
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    $toast.textContent = msg;
+    $toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { $toast.classList.remove('show'); }, 1800);
+  }
+
+  document.getElementById('recordBtn').addEventListener('click', record);
+  $input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); record(); }
+  });
+  $list.addEventListener('click', function (e) {
+    const btn = e.target.closest('.del');
+    if (!btn) return;
+    const name = btn.dataset.name;
+    if (confirm('确定删除「' + name + '」的记录？')) {
+      delete data[name];
+      save(data);
+      render();
+    }
+  });
+
+  setInterval(render, 1000);
+  render();
+})();
+</script>
+</body>
+</html>
